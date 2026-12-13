@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Victory Global Materials">
+  <circle cx="128" cy="128" r="126" fill="#DA251D"/>
+  <circle cx="128" cy="128" r="111" fill="#162233"/>
+  <rect x="107" y="49" width="42" height="50" fill="#DA251D"/>
+  <path d="M59 86h18.5L128 163.5 178.5 86H197L128 191z" fill="#fff"/>
+</svg>
