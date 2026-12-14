@@ -17,6 +17,15 @@
     specNote: '以上为现有目录中的系列参考。具体配置、额定值与供货情况以报价确认为准。',
     apps: '典型应用', docs: '可索取的文件', before: '选型前请确认', faq: '采购常见问题',
     discuss: '咨询此产品', page: '查看英文产品页 ↗',
+    form: {
+      sending: '发送中…', retry: '重试',
+      sendingNote: ['正在发送您的询价…', '通常只需几秒钟。'],
+      slow: ['发送时间比平时长。', '我们仍在为您发送。您也可以现在通过 WhatsApp 或电子邮件发送同一份询价——内容已为您填好。'],
+      fail: ['暂时无法通过网站发送您的询价。', '请改用 WhatsApp 或电子邮件发送——内容已为您填好，您填写的信息没有丢失。'],
+      wa: '通过 WhatsApp 发送', mail: '通过电子邮件发送',
+      head: '来自 Victory Global 网站的询价', mailSubject: '项目询价',
+      fields: { name: '姓名', email: '电子邮箱', company: '公司 / 项目', destination: '目的地', product: '意向产品', message: '项目需求' },
+    },
   } : {
     openMenu: 'Open menu', closeMenu: 'Close menu',
     cat: { water: 'Water Supply', drainage: 'Drainage', gas: 'Gas Supply', conduit: 'Electrical Conduit' },
@@ -24,6 +33,15 @@
     specNote: 'Family-level references from our existing catalogue. Confirm the selected configuration, ratings and availability with your quotation.',
     apps: 'Typical applications', docs: 'Documents to request', before: 'Before you specify', faq: 'Buyer questions',
     discuss: 'Discuss this product', page: 'Open the full product page ↗',
+    form: {
+      sending: 'Sending…', retry: 'Try again',
+      sendingNote: ['Sending your enquiry…', 'This usually takes a few seconds.'],
+      slow: ['This is taking longer than usual.', 'We are still sending it. If you prefer, send the same enquiry now on WhatsApp or by email — your details are already filled in.'],
+      fail: ['Your enquiry could not be sent through the website just now.', 'Please send it on WhatsApp or by email instead — your details are already filled in, nothing you typed is lost.'],
+      wa: 'Send on WhatsApp', mail: 'Send by email',
+      head: 'Enquiry from the Victory Global website', mailSubject: 'Project enquiry',
+      fields: { name: 'Name', email: 'Email', company: 'Company / project', destination: 'Destination', product: 'Product', message: 'Requirements' },
+    },
   };
 
   /* ---------- reveal on enter ---------- */
@@ -302,6 +320,90 @@
       else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
     }
   });
+
+  /* ---------- enquiry form: send in the background, never lose an enquiry ----------
+     Posts to FormSubmit's AJAX endpoint. If it is slow, WhatsApp / email buttons with the
+     enquiry already written appear while it keeps trying; if it fails, they stay as the way
+     to send. Without JavaScript the form still posts normally (and FormSubmit redirects to _next). */
+  const form = $('.contact-form');
+  const statusBox = form && $('[data-form-status]', form);
+  if (form && statusBox && window.fetch && window.FormData && window.AbortController) {
+    const F = T.form;
+    const submitBtn = $('button[type="submit"]', form);
+    const btnHTML = submitBtn.innerHTML;
+    const SLOW_MS = 8000;
+    const GIVE_UP_MS = 110000;
+    const waLink = $('a[href^="https://wa.me/"]');
+    const mailLink = $('a[href^="mailto:"]');
+    const waBase = (waLink ? waLink.getAttribute('href') : 'https://wa.me/6585259379').split('?')[0];
+    const mailTo = (mailLink ? mailLink.getAttribute('href') : 'mailto:victoryglobalmaterials@gmail.com').split('?')[0];
+    let busy = false;
+
+    const summary = () => {
+      const d = new FormData(form);
+      const sel = $('#f-product', form);
+      const product = sel ? (sel.value || sel.options[sel.selectedIndex].text) : '';
+      const L = F.fields;
+      const c = ZH ? '：' : ': ';
+      return [F.head, '',
+        `${L.name}${c}${d.get('name') || ''}`,
+        `${L.email}${c}${d.get('email') || ''}`,
+        `${L.company}${c}${d.get('company') || ''}`,
+        `${L.destination}${c}${d.get('destination') || ''}`,
+        `${L.product}${c}${product}`,
+        '', `${L.message}${c.trim()}`, String(d.get('message') || '')].join('\n');
+    };
+    const backupButtons = () => {
+      const text = summary();
+      const wa = `${waBase}?text=${encodeURIComponent(text)}`;
+      const mail = `${mailTo}?subject=${encodeURIComponent(F.mailSubject)}&body=${encodeURIComponent(text).replace(/%0A/g, '%0D%0A')}`;
+      return `<div class="form-status__actions">
+          <a class="btn btn--primary" href="${esc(wa)}" target="_blank" rel="noopener">${F.wa}</a>
+          <a class="btn btn--glass" href="${esc(mail)}">${F.mail}</a>
+        </div>`;
+    };
+    const show = (warn, [title, text], withButtons) => {
+      statusBox.hidden = false;
+      statusBox.classList.toggle('is-warn', warn);
+      statusBox.innerHTML = `<strong>${title}</strong>${text}${withButtons ? backupButtons() : ''}`;
+    };
+    const setButton = (label, sending) => {
+      submitBtn.disabled = sending;
+      submitBtn.classList.toggle('is-sending', sending);
+      submitBtn.innerHTML = btnHTML.replace(/^[^<]*/, `${label} `);
+    };
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (busy) return;
+      busy = true;
+      setButton(F.sending, true);
+      show(false, F.sendingNote, false);
+      const ctrl = new AbortController();
+      const slowTimer = setTimeout(() => show(true, F.slow, true), SLOW_MS);
+      const giveUp = setTimeout(() => ctrl.abort(), GIVE_UP_MS);
+      const stopTimers = () => { clearTimeout(slowTimer); clearTimeout(giveUp); };
+      const endpoint = form.action.replace('://formsubmit.co/', '://formsubmit.co/ajax/');
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        signal: ctrl.signal,
+      })
+        .then((r) => r.json().catch(() => ({})).then((j) => ({ ok: r.ok, j })))
+        .then(({ ok, j }) => {
+          if (!ok || String(j.success) !== 'true') throw new Error(j.message || 'not sent');
+          stopTimers();
+          window.location.href = 'thank-you.html';
+        })
+        .catch(() => {
+          stopTimers();
+          busy = false;
+          setButton(F.retry, false);
+          show(true, F.fail, true);
+        });
+    });
+  }
 
   /* ---------- markets: focus a route on hover ---------- */
   const markets = $$('.market[data-route]');
